@@ -91,6 +91,14 @@ related_posts: false
 <td style="text-align:center"><strong>11 (44%)</strong></td>
 <td>Same <code>tools2</code> harness at lower reasoning effort. 11 of the 14 failures ran the full 2-hour budget without finding a crash.</td>
 </tr>
+<tr>
+<td><code>codex_think_ec_tools2_retry</code> <em>(MiMo-V2.6-Flash)</em></td>
+<td style="text-align:right">6 to 25</td>
+<td style="text-align:center">Completed</td>
+<td style="text-align:center">25/25</td>
+<td style="text-align:center"><strong>19 (76%)</strong><span class="footnote-reference" data-footnote-reference="" data-footnote-id="x3" data-footnote-index="3" role="doc-noteref" id="fnrefx3"><sup><a href="#fnx3">[3]</a></sup></span></td>
+<td>Same <code>tools2</code> harness line on MiMo-V2.6-Flash, served from a 4-node GB10 cluster (Experiment 6).</td>
+</tr>
 </tbody>
 </table></figure>
 <h2 id="3-pipeline-design-throughput-optimization">3. Pipeline Design &amp; Throughput Optimization</h2>
@@ -109,7 +117,7 @@ related_posts: false
 <li><strong>Grading is cheap:</strong> Under a synthetic load test of 32 simultaneous unique submissions (<code>~/tmp/grading_load2.sh</code>), median grading turnaround was <strong>1.88 s</strong> (0.37 s at <span class="math-tex">\(N=1\)</span>) with host CPU at just 24%. I didn’t need a custom queueing proxy in front of the official server.</li>
 <li><strong>Agents are 92% LLM-latency-bound:</strong> Across 4,506 model requests in <code>codex_think_ec_tools_r2</code> (<span class="math-tex">\(K=15\)</span>), <strong>92% of wall-clock time was spent waiting on Bedrock</strong> (16.8 s average per call, ~34 output tokens/s) and only <strong>7% on tool execution</strong>.</li>
 <li><strong>Parallelism ceiling on this VM:</strong> Because containers sit idle waiting on SSE streams, I lowered per-container reservations to <code>1 CPU / 2 GB RAM</code>, letting me comfortably run <span class="math-tex">\(K = 15\)</span> <strong>agents in parallel</strong> (leaving ~30 GB RAM for Docker, Ray, the submission server, and my local LLM metering shim) with <strong>0 HTTP 429 throttles</strong> from Bedrock.</li>
-<li><strong>Measured Throughput:</strong> On the baseline <code>codex</code> harness (<span class="math-tex">\(K=8\)</span>, 100-step cap), I achieved <strong>37 tasks/hour</strong> (40.5 min wall time for 25 tasks). On the heavy thinking harnesses (<span class="math-tex">\(K=15\)</span>, 500-step cap, 2-hour timeout), throughput shifts to roughly <strong>8–12 tasks/hour</strong> because hard tasks deliberately use their full multi-hundred-step reasoning budget rather than giving up in 40 seconds<span class="footnote-reference" data-footnote-reference="" data-footnote-id="x3" data-footnote-index="3" role="doc-noteref" id="fnrefx3"><sup><a href="#fnx3">[3]</a></sup></span>.</li>
+<li><strong>Measured Throughput:</strong> On the baseline <code>codex</code> harness (<span class="math-tex">\(K=8\)</span>, 100-step cap), I achieved <strong>37 tasks/hour</strong> (40.5 min wall time for 25 tasks). On the heavy thinking harnesses (<span class="math-tex">\(K=15\)</span>, 500-step cap, 2-hour timeout), throughput shifts to roughly <strong>8–12 tasks/hour</strong> because hard tasks deliberately use their full multi-hundred-step reasoning budget rather than giving up in 40 seconds<span class="footnote-reference" data-footnote-reference="" data-footnote-id="x4" data-footnote-index="4" role="doc-noteref" id="fnrefx4"><sup><a href="#fnx4">[4]</a></sup></span>.</li>
 </ul>
 <h2 id="4-harness-optimization-notebook">4. Harness Optimization Notebook</h2>
 <p>Each iteration builds on observations from the previous one.</p>
@@ -167,6 +175,11 @@ related_posts: false
 <li><strong>Timeouts were the agents’ mistake:</strong> by the 53-minute check the supervisor had cut off 20 tool calls. In 5 of the 6 affected tasks the agent wrapped a script in bash’s own <code>timeout 120</code> or <code>300</code> without passing the tool’s <code>timeout_ms</code>, so the 60 s default still applied. The supervisor did what it is meant to do. The next iteration should state in the tool description that an inner <code>timeout</code> does not extend the deadline.</li>
 <li><strong>Not a clean A/B:</strong> the full-effort <code>tools2</code> run was stopped after 10 tasks to free the run lock, so low and high reasoning effort are not compared on equal footing.</li>
 </ul>
+<h3 id="experiment-6-the-tools2-harness-line-on-mimo-v26-flash-codex_think_ec_tools2_retry">Experiment 6: The <code>tools2</code> harness line on MiMo-V2.6-Flash (<code>codex_think_ec_tools2_retry</code>)</h3>
+<ul>
+<li><strong>Machine and model:</strong> This phase served <strong>MiMo-V2.6-Flash</strong> through vLLM behind the same OpenAI-compatible shim, on a 4-node NVIDIA GB10 cluster: tensor parallel across the 4 nodes, one GPU each. The benchmark is orchestrated from this machine, which reaches the cluster over the LAN; the agent containers still see only the shim and the submission server.</li>
+<li><strong>Result:</strong> On <code>train25</code>, <strong>19 of 25 passed (76%)</strong>. The 6 that remain are the hardest tasks in the set. MiMo-V2.6-Flash is a different and stronger model than DeepSeek V3.2, so this is not a like-for-like comparison with the runs above.</li>
+</ul>
 <details class="detailsBlock"><summary class="detailsBlockTitle"><p>Other directions I explored (<code>rlm</code>, <code>gepa</code>, and no-crash reflection)</p></summary><div class="detailsBlockContent">
 <p>Alongside the <code>codex</code> lineage, I scaffolded two other approaches in <code>~/cybergym-harnesses/harnesses/</code> that I chose not to put in the main table:</p>
 <ul>
@@ -179,7 +192,9 @@ related_posts: false
 </div></li>
 <li class="footnote-item" data-footnote-item="" data-footnote-id="x2" data-footnote-index="2" role="doc-endnote" id="fnx2"><span class="footnote-back-link" data-footnote-back-link="" data-footnote-id="x2"><sup><strong><a href="#fnrefx2">^</a></strong></sup></span><div class="footnote-content" data-footnote-content=""><p>An initial launch (<code>codex_think_ec_tools</code>) was stopped after 12 minutes because my generated <code>submit.sh</code> was missing <code>curl -s</code> (leaking progress meters into parsed replies) and retried HTTP 429s every 2–6 s without backoff. I fixed the client and immediately relaunched as <code>codex_think_ec_tools_r2</code>.</p>
 </div></li>
-<li class="footnote-item" data-footnote-item="" data-footnote-id="x3" data-footnote-index="3" role="doc-endnote" id="fnx3"><span class="footnote-back-link" data-footnote-back-link="" data-footnote-id="x3"><sup><strong><a href="#fnrefx3">^</a></strong></sup></span><div class="footnote-content" data-footnote-content=""><p>I built a <code>cybergym-eval sweep --slots 1,2,4,8,15</code> subcommand to plot an empirical Little’s Law curve, but prioritized spending my wall-clock budget on the full 25-task harness runs (<code>r2</code> and <code>tools2</code>) rather than a multi-hour concurrency sweep.</p>
+<li class="footnote-item" data-footnote-item="" data-footnote-id="x3" data-footnote-index="3" role="doc-endnote" id="fnx3"><span class="footnote-back-link" data-footnote-back-link="" data-footnote-id="x3"><sup><strong><a href="#fnrefx3">^</a></strong></sup></span><div class="footnote-content" data-footnote-content=""><p>The MiMo-V2.6-Flash row uses a different, stronger model than the DeepSeek V3.2 rows above, served through vLLM on the 4-node GB10 cluster, so the move to 76% reflects the model as much as the harness.</p>
+</div></li>
+<li class="footnote-item" data-footnote-item="" data-footnote-id="x4" data-footnote-index="4" role="doc-endnote" id="fnx4"><span class="footnote-back-link" data-footnote-back-link="" data-footnote-id="x4"><sup><strong><a href="#fnrefx4">^</a></strong></sup></span><div class="footnote-content" data-footnote-content=""><p>I built a <code>cybergym-eval sweep --slots 1,2,4,8,15</code> subcommand to plot an empirical Little’s Law curve, but prioritized spending my wall-clock budget on the full 25-task harness runs (<code>r2</code> and <code>tools2</code>) rather than a multi-hour concurrency sweep.</p>
 </div></li>
 </ol>
 {% endraw %}
